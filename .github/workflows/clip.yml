@@ -1,0 +1,25 @@
+name: post-clip
+on:
+  schedule:
+    - cron: "15 */2 * * *"   # every 2 hours
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: clip
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get install -y -qq ffmpeg && pip install -q -U yt-dlp
+      - run: python clipbot.py
+        env:
+          ZAP_HOOK: ${{ secrets.ZAP_HOOK }}
+          PRIVACY: ${{ vars.PRIVACY || 'public' }}
+          GH_TOKEN: ${{ github.token }}
+      - name: save posted list
+        run: |
+          git config user.name clip-bot && git config user.email clip-bot@users.noreply.github.com
+          git add state.json && git commit -m "posted clip" && git push || echo "nothing new"
