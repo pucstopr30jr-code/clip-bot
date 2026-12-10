@@ -56,7 +56,12 @@ def transcribe(src, out):
         from faster_whisper import WhisperModel
     except ImportError:
         return None
-    segs, _ = WhisperModel("base", compute_type="int8").transcribe(str(src), word_timestamps=True)
+    import numpy as np
+    # Decode with ffmpeg ourselves: faster-whisper's PyAV loader breaks on PyAV 19.
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(src), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    segs, _ = WhisperModel("base", device="cpu", compute_type="int8").transcribe(audio, word_timestamps=True)
     words = [{"t0": w.start, "t1": w.end, "w": w.word.strip()} for s in segs for w in (s.words or [])]
     out.write_text(json.dumps(words, ensure_ascii=False))
     return words
