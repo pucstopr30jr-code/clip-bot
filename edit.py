@@ -4,8 +4,8 @@
   python edit.py prep <clip url>           download + loudness per second + frame sheet (+ transcript)
   python edit.py cut <id> --start S --end E --hook "TEXT" [--captions]
   python edit.py send <id> --title T --description D --tags A,B --why W   hand it to JunkOh for approval
-  python edit.py pending [--all]           (JunkOh) Shorts waiting for approval
-  python edit.py review <id> posted|rejected [--note N]                  (JunkOh) record the decision
+  python edit.py pending [--all]           (JunkOh) Shorts waiting: pending = not reviewed, picked = chosen, waiting to post
+  python edit.py review <id> picked|posted|rejected [--note N]                  (JunkOh) record the decision
   python edit.py upload <id>               (JunkOh) host the edited Short on the repo's `clips` release, print its URL
   python edit.py mark <id>                 (JunkOh) record the clip as posted so Clip Bot never reposts it
 """
@@ -33,7 +33,7 @@ def meta(cid):
     d = WORK / cid
     if not (d / "meta.json").exists():
         sys.exit(f"run `prep` first: {d / 'meta.json'} missing")
-    return d, json.loads((d / "meta.json").read_text())
+    return d, json.loads((d / "meta.json").read_text(encoding="utf-8"))
 
 
 def cmd_list(a):
@@ -67,7 +67,7 @@ def transcribe(src, out):
     audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
     segs, _ = WhisperModel("base", device="cpu", compute_type="int8").transcribe(audio, word_timestamps=True, vad_filter=True)  # VAD: word timing crashes on non-speech stretches without it
     words = [{"t0": w.start, "t1": w.end, "w": w.word.strip()} for s in segs for w in (s.words or [])]
-    out.write_text(json.dumps(words, ensure_ascii=False))
+    out.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")  # Windows default codepage crashes on emoji/accents
     return words
 
 
@@ -79,7 +79,7 @@ def cmd_prep(a):
     login = a.url.split("twitch.tv/")[1].split("/")[0].lower()  # yt-dlp's uploader_id is numeric
     m = {"id": cid, "login": login, "title": info.get("title"), "url": a.url,
          "views": info.get("view_count"), "duration": info.get("duration")}
-    (d / "meta.json").write_text(json.dumps(m, ensure_ascii=False))
+    (d / "meta.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
     if not (d / "raw.mp4").exists():
         ytdlp("-q", "-f", "best[ext=mp4]/best", "-o", str(d / "raw.mp4"), a.url)
     dur = float(sh("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(d / "raw.mp4")))
@@ -121,7 +121,7 @@ def cmd_cut(a):
     if a.captions:
         if not (d / "words.json").exists():
             sys.exit("no transcript: install faster-whisper and run prep again, or cut without --captions")
-        if srt(json.loads((d / "words.json").read_text()), a.start, a.end, d / "caps.srt"):
+        if srt(json.loads((d / "words.json").read_text(encoding="utf-8")), a.start, a.end, d / "caps.srt"):
             vf += (",subtitles=caps.srt:force_style='FontName=Arial,FontSize=16,Bold=1,Outline=3,"
                    "Alignment=2,MarginV=70,PrimaryColour=&H0000FFFF'")
     sh("ffmpeg", "-y", "-loglevel", "error", "-ss", str(a.start), "-to", str(a.end), "-i", "raw.mp4",
@@ -156,7 +156,7 @@ def cmd_send(a):
 
 def cmd_pending(a):
     for cid, e in load_queue().items():
-        if a.all or e["status"] == "pending":
+        if a.all or e["status"] in ("pending", "picked"):  # picked = JunkOh chose it; waiting for a free posting slot
             print(json.dumps({"id": cid} | e, ensure_ascii=False))
 
 
@@ -209,7 +209,7 @@ if __name__ == "__main__":
     s.add_argument("--tags", required=True); s.add_argument("--why", required=True)
     sub.add_parser("pending").add_argument("--all", action="store_true")
     r = sub.add_parser("review")
-    r.add_argument("id"); r.add_argument("status", choices=["posted", "rejected"]); r.add_argument("--note", default="")
+    r.add_argument("id"); r.add_argument("status", choices=["picked", "posted", "rejected"]); r.add_argument("--note", default="")
     sub.add_parser("upload").add_argument("id")
     sub.add_parser("mark").add_argument("id")
     a = ap.parse_args()
