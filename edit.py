@@ -177,6 +177,13 @@ def cmd_upload(a):
     print(f"https://github.com/{REPO}/releases/download/clips/{name}")
 
 
+def cmd_cap(a):
+    """How many posts today (since midnight Eastern) and how many slots are left."""
+    posted = json.loads(clipbot.STATE.read_text())["posted"]
+    n = clipbot.posts_today(posted)
+    print(json.dumps({"posted_today": n, "limit": clipbot.MAX_PER_DAY, "slots_left": max(0, clipbot.MAX_PER_DAY - n)}))
+
+
 def cmd_mark(a):
     # Pull first: the scheduled bot also writes state.json.
     sh("git", "pull", "-q", "--rebase", cwd=HERE)
@@ -212,6 +219,7 @@ if __name__ == "__main__":
     r.add_argument("id"); r.add_argument("status", choices=["picked", "posted", "rejected"]); r.add_argument("--note", default="")
     sub.add_parser("upload").add_argument("id")
     sub.add_parser("mark").add_argument("id")
+    sub.add_parser("cap")
     a = ap.parse_args()
     {"list": cmd_list, "prep": cmd_prep, "cut": cmd_cut, "send": cmd_send, "pending": cmd_pending,
-     "review": cmd_review, "upload": cmd_upload, "mark": cmd_mark}[a.cmd](a)
+     "review": cmd_review, "upload": cmd_upload, "mark": cmd_mark, "cap": cmd_cap}[a.cmd](a)

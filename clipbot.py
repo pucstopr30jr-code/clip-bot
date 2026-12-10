@@ -5,6 +5,8 @@ Each run: list the last 24h's top clips, take the best one not posted yet, make 
 host it as a GitHub release asset, and send it to a Zapier webhook that uploads to YouTube.
 """
 import json, os, subprocess, sys, time, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 STREAMERS = {"caseoh_": "CaseOh", "jynxzi": "Jynxzi"}
@@ -16,6 +18,19 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "")
 RELEASE = "clips"
 STATE = Path(__file__).with_name("state.json")
 DAY = 24 * 3600
+EASTERN = ZoneInfo("America/New_York")
+
+
+def posts_today(posted, now=None):
+    """Posts since midnight Eastern: the daily cap resets at midnight, not on a rolling 24h."""
+    now = datetime.fromtimestamp(now or time.time(), EASTERN)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    return sum(1 for t in posted.values() if t >= midnight)
+
+
+# Self-check: at 11:55 PM an 11:50 PM post counts; at 12:10 AM the next day starts a fresh count.
+_eve = datetime(2026, 12, 10, 23, 50, tzinfo=EASTERN).timestamp()
+assert posts_today({"a": _eve}, _eve + 300) == 1 and posts_today({"a": _eve}, _eve + 1200) == 0
 
 
 def run(*cmd):
@@ -49,7 +64,7 @@ def main():
     state = json.loads(STATE.read_text()) if STATE.exists() else {"posted": {}}
     posted = state["posted"]
     now = time.time()
-    if sum(1 for t in posted.values() if now - t < DAY) >= MAX_PER_DAY:
+    if posts_today(posted, now) >= MAX_PER_DAY:
         print("daily cap reached"); return
     clips = [c for login in STREAMERS for c in top_clips(login)]
     clip = pick(clips, posted)
