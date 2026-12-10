@@ -3,8 +3,11 @@
   python edit.py list                      top clips of the last 24h, posted ones flagged
   python edit.py prep <clip url>           download + loudness per second + frame sheet (+ transcript)
   python edit.py cut <id> --start S --end E --hook "TEXT" [--captions]
-  python edit.py upload <id>               host the edited Short on the repo's `clips` release, print its URL
-  python edit.py mark <id>                 record the clip as posted so Clip Bot never reposts it
+  python edit.py send <id> --title T --description D --tags A,B --why W   hand it to JunkOh for approval
+  python edit.py pending [--all]           (JunkOh) Shorts waiting for approval
+  python edit.py review <id> posted|rejected [--note N]                  (JunkOh) record the decision
+  python edit.py upload <id>               (JunkOh) host the edited Short on the repo's `clips` release, print its URL
+  python edit.py mark <id>                 (JunkOh) record the clip as posted so Clip Bot never reposts it
 """
 import argparse, json, math, re, subprocess, sys, time
 from pathlib import Path
@@ -13,6 +16,7 @@ import clipbot
 
 HERE = Path(__file__).parent
 WORK = HERE / "work"
+QUEUE = WORK / "queue.json"  # Shorts waiting for JunkOh's approval
 REPO = "pucstopr30jr-code/clip-bot"
 FONT = "C\\:/Windows/Fonts/arialbd.ttf"  # drawtext needs ':' escaped in filter args
 
@@ -128,6 +132,43 @@ def cmd_cut(a):
     print(f"made {d / 'short.mp4'} ({a.end - a.start:.1f}s); look at {d / 'preview.jpg'}")
 
 
+def load_queue():
+    return json.loads(QUEUE.read_text(encoding="utf-8")) if QUEUE.exists() else {}
+
+
+def save_queue(q):
+    QUEUE.write_text(json.dumps(q, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def cmd_send(a):
+    # Clip editor -> JunkOh: hand a finished Short over for approval. Nothing is posted here.
+    d, m = meta(a.id)
+    if not (d / "short.mp4").exists():
+        sys.exit("run `cut` first")
+    q = load_queue()
+    q[a.id] = {"status": "pending", "title": a.title, "description": a.description, "tags": a.tags,
+               "streamer": m["login"], "clip_url": m["url"], "clip_views": m["views"],
+               "short": str(d / "short.mp4"), "preview": str(d / "preview.jpg"),
+               "why": a.why, "sent": time.strftime("%Y-%m-%d %H:%M")}
+    save_queue(q)
+    print("sent to JunkOh for approval:", a.id)
+
+
+def cmd_pending(a):
+    for cid, e in load_queue().items():
+        if a.all or e["status"] == "pending":
+            print(json.dumps({"id": cid} | e, ensure_ascii=False))
+
+
+def cmd_review(a):
+    q = load_queue()
+    if a.id not in q:
+        sys.exit(f"{a.id} is not in the queue")
+    q[a.id] |= {"status": a.status, "note": a.note, "reviewed": time.strftime("%Y-%m-%d %H:%M")}
+    save_queue(q)
+    print(a.id, "->", a.status)
+
+
 def cmd_upload(a):
     d, m = meta(a.id)
     name = f"{m['login']}_{m['id']}_edit.mp4"
@@ -163,7 +204,14 @@ if __name__ == "__main__":
     c.add_argument("id"); c.add_argument("--start", type=float, required=True)
     c.add_argument("--end", type=float, required=True); c.add_argument("--hook", required=True)
     c.add_argument("--captions", action="store_true")
+    s = sub.add_parser("send")
+    s.add_argument("id"); s.add_argument("--title", required=True); s.add_argument("--description", required=True)
+    s.add_argument("--tags", required=True); s.add_argument("--why", required=True)
+    sub.add_parser("pending").add_argument("--all", action="store_true")
+    r = sub.add_parser("review")
+    r.add_argument("id"); r.add_argument("status", choices=["posted", "rejected"]); r.add_argument("--note", default="")
     sub.add_parser("upload").add_argument("id")
     sub.add_parser("mark").add_argument("id")
     a = ap.parse_args()
-    {"list": cmd_list, "prep": cmd_prep, "cut": cmd_cut, "upload": cmd_upload, "mark": cmd_mark}[a.cmd](a)
+    {"list": cmd_list, "prep": cmd_prep, "cut": cmd_cut, "send": cmd_send, "pending": cmd_pending,
+     "review": cmd_review, "upload": cmd_upload, "mark": cmd_mark}[a.cmd](a)
