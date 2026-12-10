@@ -9,7 +9,7 @@ from pathlib import Path
 
 STREAMERS = {"caseoh_": "CaseOh", "jynxzi": "Jynxzi"}
 MIN_VIEWS = int(os.environ.get("MIN_VIEWS", "1000"))
-MAX_PER_DAY = int(os.environ.get("MAX_PER_DAY", "3"))
+MAX_PER_DAY = int(os.environ.get("MAX_PER_DAY", "5"))
 PRIVACY = os.environ.get("PRIVACY", "public")
 HOOK = os.environ.get("ZAP_HOOK", "")
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
