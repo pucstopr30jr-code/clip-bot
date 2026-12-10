@@ -65,7 +65,7 @@ def transcribe(src, out):
     pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(src), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
                          capture_output=True, check=True).stdout
     audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
-    segs, _ = WhisperModel("base", device="cpu", compute_type="int8").transcribe(audio, word_timestamps=True)
+    segs, _ = WhisperModel("base", device="cpu", compute_type="int8").transcribe(audio, word_timestamps=True, vad_filter=True)  # VAD: word timing crashes on non-speech stretches without it
     words = [{"t0": w.start, "t1": w.end, "w": w.word.strip()} for s in segs for w in (s.words or [])]
     out.write_text(json.dumps(words, ensure_ascii=False))
     return words
